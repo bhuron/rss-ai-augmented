@@ -125,10 +125,12 @@ export const articleOps = {
   },
   getByIds: (ids) => {
     const feedTitleMap = new Map(db.feeds.map(f => [f.id, f.title]));
-    return db.articles.filter(a => ids.includes(a.id)).map(a => ({
-      ...a,
-      feed_title: feedTitleMap.get(a.feed_id) || 'Unknown'
-    }));
+    const articleMap = new Map(db.articles.map(a => [a.id, a]));
+    return ids.map(id => {
+      const article = articleMap.get(id);
+      if (!article) return null;
+      return { ...article, feed_title: feedTitleMap.get(article.feed_id) || 'Unknown' };
+    }).filter(a => a !== null);
   },
   insert: (feedId, title, link, content, pubDate, imageUrl = null) => {
     const normalizeTitle = (t) => t.trim().toLowerCase().replace(/\s+/g, ' ');

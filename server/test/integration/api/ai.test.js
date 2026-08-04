@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import express from 'express';
-import aiRouter from '../../../src/routes/ai.js';
+import aiRouter, { aiRateLimiter } from '../../../src/routes/ai.js';
 import { articleOps, settingsOps } from '../../../src/services/database.js';
 import { sortArticles, generateDigest } from '../../../src/services/ai.js';
+import { errorHandler } from '../../../src/middleware/errorHandler.js';
 
 // Mock services
 vi.mock('../../../src/services/database.js');
@@ -13,6 +14,20 @@ vi.mock('../../../src/services/ai.js');
 const app = express();
 app.use(express.json());
 app.use('/api/ai', aiRouter);
+app.use(errorHandler);
+
+// The rate limiter keys on the client IP, which supertest normalizes to 127.0.0.1
+function resetRateLimiter() {
+  return aiRateLimiter.resetKey('127.0.0.1');
+}
+
+// getLLMConfig strips the llm_ prefix before passing the config to the AI service
+function stripLLMPrefix(settings) {
+  return Object.keys(settings).reduce((config, key) => {
+    config[key.replace('llm_', '')] = settings[key];
+    return config;
+  }, {});
+}
 
 describe('AI API Routes', () => {
   beforeEach(() => {
@@ -20,6 +35,7 @@ describe('AI API Routes', () => {
     // Default mocks
     settingsOps.getAll.mockReturnValue({});
     articleOps.getByIds.mockReturnValue([]);
+    return resetRateLimiter();
   });
 
   describe('POST /api/ai/sort', () => {
@@ -51,7 +67,7 @@ describe('AI API Routes', () => {
 
       expect(response.status).toBe(200);
       expect(response.body).toEqual(sortedResult);
-      expect(sortArticles).toHaveBeenCalledWith(defaultConfig, mockArticles, 'topic');
+      expect(sortArticles).toHaveBeenCalledWith(stripLLMPrefix(defaultConfig), mockArticles, 'topic');
     });
 
     it('should return 400 if LLM not configured', async () => {
@@ -122,7 +138,7 @@ describe('AI API Routes', () => {
         .send({ articleIds: [1] });
 
       expect(response.status).toBe(500);
-      expect(response.body.error).toBe('AI service error');
+      expect(response.body.error).toBe('Internal server error');
     });
 
     it('should enforce rate limiting', async () => {
@@ -130,20 +146,21 @@ describe('AI API Routes', () => {
       articleOps.getByIds.mockReturnValue([{ id: 1, title: 'Article 1' }]);
       sortArticles.mockResolvedValue({ categories: [] });
 
-      // First request should succeed
-      const response1 = await request(app)
+      // The first 10 requests should succeed
+      for (let i = 0; i < 10; i++) {
+        const response = await request(app)
+          .post('/api/ai/sort')
+          .send({ articleIds: [1] });
+        expect(response.status).toBe(200);
+      }
+
+      // The 11th request should be rate limited
+      const response = await request(app)
         .post('/api/ai/sort')
         .send({ articleIds: [1] });
 
-      expect(response1.status).toBe(200);
-
-      // Second request should be rate limited
-      const response2 = await request(app)
-        .post('/api/ai/sort')
-        .send({ articleIds: [1] });
-
-      expect(response2.status).toBe(429);
-      expect(response2.body.error).toContain('Too many AI requests');
+      expect(response.status).toBe(429);
+      expect(response.body.error).toContain('Too many AI requests');
     });
 
     it('should handle missing articleIds', async () => {
@@ -154,7 +171,7 @@ describe('AI API Routes', () => {
         .send({ criteria: 'topic' });
 
       expect(response.status).toBe(400);
-      expect(response.body.error).toBe('No articles found');
+      expect(response.body.error).toContain('articleIds');
     });
 
     it('should handle empty articleIds array', async () => {
@@ -195,7 +212,7 @@ describe('AI API Routes', () => {
 
       expect(response.status).toBe(200);
       expect(response.body).toEqual({ digest });
-      expect(generateDigest).toHaveBeenCalledWith(defaultConfig, mockArticles);
+      expect(generateDigest).toHaveBeenCalledWith(stripLLMPrefix(defaultConfig), mockArticles);
     });
 
     it('should return 400 if LLM not configured', async () => {
@@ -266,7 +283,7 @@ describe('AI API Routes', () => {
         .send({ articleIds: [1] });
 
       expect(response.status).toBe(500);
-      expect(response.body.error).toBe('Failed to generate digest');
+      expect(response.body.error).toBe('Internal server error');
     });
 
     it('should enforce rate limiting', async () => {
@@ -274,19 +291,20 @@ describe('AI API Routes', () => {
       articleOps.getByIds.mockReturnValue([{ id: 1, title: 'Article 1' }]);
       generateDigest.mockResolvedValue('Digest');
 
-      // First request should succeed
-      const response1 = await request(app)
+      // The first 10 requests should succeed
+      for (let i = 0; i < 10; i++) {
+        const response = await request(app)
+          .post('/api/ai/digest')
+          .send({ articleIds: [1] });
+        expect(response.status).toBe(200);
+      }
+
+      // The 11th request should be rate limited
+      const response = await request(app)
         .post('/api/ai/digest')
         .send({ articleIds: [1] });
 
-      expect(response1.status).toBe(200);
-
-      // Second request should be rate limited
-      const response2 = await request(app)
-        .post('/api/ai/digest')
-        .send({ articleIds: [1] });
-
-      expect(response2.status).toBe(429);
+      expect(response.status).toBe(429);
     });
 
     it('should handle large article sets', async () => {
@@ -305,7 +323,7 @@ describe('AI API Routes', () => {
         .send({ articleIds: mockArticles.map(a => a.id) });
 
       expect(response.status).toBe(200);
-      expect(generateDigest).toHaveBeenCalledWith(defaultConfig, mockArticles);
+      expect(generateDigest).toHaveBeenCalledWith(stripLLMPrefix(defaultConfig), mockArticles);
     });
   });
 
@@ -356,7 +374,7 @@ describe('AI API Routes', () => {
 
       expect(response.status).toBe(200);
       expect(sortArticles).toHaveBeenCalledWith(
-        configWithBaseUrl,
+        stripLLMPrefix(configWithBaseUrl),
         expect.any(Array),
         undefined
       );

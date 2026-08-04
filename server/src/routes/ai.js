@@ -12,7 +12,7 @@ const router = express.Router();
 
 // Rate limiter for AI endpoints to prevent API credit drainage
 // Allow 10 requests per 15 minutes per IP address
-const aiRateLimiter = rateLimit({
+export const aiRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 10,
   message: { error: 'Too many AI requests. Please try again later.' },

@@ -1,6 +1,13 @@
 import { ZodError } from 'zod';
 
 /**
+ * Zod v4 renamed ZodError.errors to ZodError.issues - normalize across versions
+ */
+function zodIssues(error) {
+  return error.issues || error.errors || [];
+}
+
+/**
  * Validation middleware for Express routes using Zod schemas
  *
  * Usage:
@@ -17,7 +24,7 @@ export function validateBody(schema) {
     } catch (error) {
       if (error instanceof ZodError) {
         // Format Zod errors into user-friendly messages
-        const errorMessages = error.errors.map(e => {
+        const errorMessages = zodIssues(error).map(e => {
           const path = e.path.join('.');
           const message = e.message;
           return path ? `${path}: ${message}` : message;
@@ -39,7 +46,7 @@ export function validateQuery(schema) {
       next();
     } catch (error) {
       if (error instanceof ZodError) {
-        const errorMessages = error.errors.map(e => {
+        const errorMessages = zodIssues(error).map(e => {
           const path = e.path.join('.');
           const message = e.message;
           return path ? `${path}: ${message}` : message;
@@ -61,7 +68,7 @@ export function validateParams(schema) {
       next();
     } catch (error) {
       if (error instanceof ZodError) {
-        const errorMessages = error.errors.map(e => {
+        const errorMessages = zodIssues(error).map(e => {
           const path = e.path.join('.');
           const message = e.message;
           return path ? `${path}: ${message}` : message;

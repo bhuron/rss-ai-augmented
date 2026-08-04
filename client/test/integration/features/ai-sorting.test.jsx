@@ -46,7 +46,8 @@ describe('AI sorting (Integration)', () => {
     expect(fetchSpy).toHaveBeenCalledWith('/api/ai/sort', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: expect.stringContaining('"articleIds"')
+      body: expect.stringContaining('"articleIds"'),
+      signal: expect.any(AbortSignal)
     });
   });
 

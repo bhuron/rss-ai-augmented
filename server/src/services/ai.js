@@ -1,3 +1,5 @@
+const DEFAULT_LLM_TIMEOUT_MS = 120000;
+
 async function callLLM(config, messages, temperature = 0.7) {
   const { provider, apiKey, baseUrl, model } = config;
 
@@ -19,7 +21,7 @@ async function callLLM(config, messages, temperature = 0.7) {
     case 'openai':
       url = baseUrl || 'https://api.openai.com/v1/chat/completions';
       headers['Authorization'] = `Bearer ${apiKey}`;
-      body = { model, messages, temperature };
+      body = { model, messages, temperature, max_tokens: 4096 };
       break;
 
     case 'anthropic':
@@ -37,7 +39,7 @@ async function callLLM(config, messages, temperature = 0.7) {
     case 'openrouter':
       url = 'https://openrouter.ai/api/v1/chat/completions';
       headers['Authorization'] = `Bearer ${apiKey}`;
-      body = { model, messages, temperature };
+      body = { model, messages, temperature, max_tokens: 4096 };
       break;
 
     case 'ollama':
@@ -48,45 +50,88 @@ async function callLLM(config, messages, temperature = 0.7) {
     case 'custom':
       url = baseUrl;
       headers['Authorization'] = `Bearer ${apiKey}`;
-      body = { model, messages, temperature };
+      body = { model, messages, temperature, max_tokens: 4096 };
       break;
 
     default:
       throw new Error(`Unsupported provider: ${provider}`);
   }
 
-  const response = await fetch(url, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body)
-  });
+  const controller = new AbortController();
+  const timeoutMs = Number(config.timeout) || DEFAULT_LLM_TIMEOUT_MS;
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
-  if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`LLM API error: ${error}`);
-  }
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: controller.signal
+    });
 
-  const data = await response.json();
+    if (!response.ok) {
+      const error = await response.text();
+      throw new Error(`LLM API error: ${error}`);
+    }
 
-  // Extract content based on provider response format
-  if (provider === 'anthropic') {
-    return data.content[0].text;
-  } else if (provider === 'ollama') {
-    return data.message.content;
-  } else {
-    return data.choices[0].message.content;
+    const data = await response.json();
+
+    // Extract content based on provider response format
+    if (provider === 'anthropic') {
+      return data.content[0].text;
+    } else if (provider === 'ollama') {
+      return data.message.content;
+    } else {
+      return data.choices[0].message.content;
+    }
+  } catch (error) {
+    if (error.name === 'AbortError') {
+      throw new Error(`LLM request timed out after ${Math.round(timeoutMs / 1000)}s`);
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
 function parseJSON(content) {
-  // Remove markdown code blocks if present
-  let cleaned = content.trim();
-  if (cleaned.startsWith('```json')) {
-    cleaned = cleaned.replace(/^```json\s*/, '').replace(/```\s*$/, '');
-  } else if (cleaned.startsWith('```')) {
-    cleaned = cleaned.replace(/^```\s*/, '').replace(/```\s*$/, '');
+  if (!content || typeof content !== 'string') {
+    throw new Error('Empty or invalid LLM response');
   }
-  return JSON.parse(cleaned.trim());
+
+  // Remove markdown code fences and trim
+  const cleaned = content.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '');
+
+  try {
+    return JSON.parse(cleaned);
+  } catch (error) {
+    // Fall through to extraction - response may be wrapped in prose
+  }
+
+  // Extract the first balanced JSON object/array from the response
+  const match = cleaned.match(/\{[\s\S]*\}|\[[\s\S]*\]/);
+  if (!match) {
+    throw new Error('No JSON found in LLM response');
+  }
+
+  let candidate = match[0];
+
+  try {
+    return JSON.parse(candidate);
+  } catch (error) {
+    // Fall through to repair step
+  }
+
+  // Repair common issues: trailing commas, unquoted keys
+  const repaired = candidate
+    .replace(/,\s*([}\]])/g, '$1')
+    .replace(/([{,]\s*)([A-Za-z_]\w*)(\s*:)/g, '$1"$2"$3');
+
+  try {
+    return JSON.parse(repaired);
+  } catch (error) {
+    throw new Error('Could not parse JSON from LLM response');
+  }
 }
 
 export async function sortArticles(config, articles, criteria = 'relevance and importance') {

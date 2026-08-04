@@ -251,6 +251,41 @@ describe('useAISorting', () => {
     expect(result.current.loading).toBe(false);
   });
 
+  it('should show a timeout message when the request hangs', async () => {
+    const mockArticles = [{ id: 1, feed_id: 1, title: 'Article 1' }];
+
+    global.fetch = vi.fn((url, options) => new Promise((resolve, reject) => {
+      options.signal.addEventListener('abort', () => {
+        const error = new Error('The operation was aborted');
+        error.name = 'AbortError';
+        reject(error);
+      });
+    }));
+
+    vi.useFakeTimers();
+
+    const { result } = renderHook(() =>
+      useAISorting({
+        articles: mockArticles,
+        setArticles: mockSetArticles,
+        setCategories: mockSetCategories
+      })
+    );
+
+    const sortPromise = result.current.sortByAI();
+
+    await act(async () => {
+      vi.advanceTimersByTime(150000);
+    });
+
+    await sortPromise;
+
+    expect(global.alert).toHaveBeenCalledWith('AI sorting failed: AI sorting timed out. Please try again.');
+    expect(result.current.loading).toBe(false);
+
+    vi.useRealTimers();
+  });
+
   it('should return early if no articles to sort', async () => {
     global.fetch.mockResolvedValue({
       ok: true,

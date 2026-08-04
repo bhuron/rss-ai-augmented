@@ -39,11 +39,13 @@ function validateResponse(data, schema, endpoint) {
   try {
     return schema.parse(data);
   } catch (error) {
-    console.error(`Validation failed for ${endpoint}:`, error.errors);
+    // Zod v4 renamed ZodError.errors to ZodError.issues - normalize across versions
+    const issues = error.issues || error.errors || [];
+    console.error(`Validation failed for ${endpoint}:`, issues);
     throw new APIError(
-      `Invalid response from server: ${error.errors[0]?.message || 'Unknown error'}`,
+      `Invalid response from server: ${issues[0]?.message || 'Unknown error'}`,
       500,
-      error.errors
+      issues
     );
   }
 }

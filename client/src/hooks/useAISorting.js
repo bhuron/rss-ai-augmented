@@ -25,6 +25,7 @@ export function useAISorting({ articles, setArticles, setCategories }) {
   const sortByAI = useCallback(async () => {
     const MAX_ARTICLES = 100;
     const MAX_PER_FEED = 10;
+    const TIMEOUT_MS = 150000;
 
     // Balance articles across feeds to prevent high-volume feeds from dominating
     const articlesByFeed = new Map();
@@ -63,6 +64,9 @@ export function useAISorting({ articles, setArticles, setCategories }) {
     setError(null);
 
     // Start AI sorting in background
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), TIMEOUT_MS);
+
     try {
       const res = await fetch('/api/ai/sort', {
         method: 'POST',
@@ -70,7 +74,8 @@ export function useAISorting({ articles, setArticles, setCategories }) {
         body: JSON.stringify({
           articleIds: articlesToSort.map(a => a.id),
           criteria: 'relevance and importance'
-        })
+        }),
+        signal: controller.signal
       });
 
       if (!res.ok) {
@@ -97,9 +102,13 @@ export function useAISorting({ articles, setArticles, setCategories }) {
       setCategories(result.categories || null);
     } catch (error) {
       console.error('AI sorting error:', error);
+      const message = error.name === 'AbortError'
+        ? 'AI sorting timed out. Please try again.'
+        : error.message;
       setError(error);
-      alert('AI sorting failed: ' + error.message);
+      alert('AI sorting failed: ' + message);
     } finally {
+      clearTimeout(timeoutId);
       setLoading(false);
     }
   }, [articles, setArticles, setCategories]);
