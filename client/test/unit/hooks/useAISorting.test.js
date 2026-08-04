@@ -275,7 +275,7 @@ describe('useAISorting', () => {
     const sortPromise = result.current.sortByAI();
 
     await act(async () => {
-      vi.advanceTimersByTime(150000);
+      vi.advanceTimersByTime(360000);
     });
 
     await sortPromise;

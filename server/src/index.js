@@ -16,6 +16,9 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+// Trust the first hop (nginx reverse proxy) so rate limiting can use X-Forwarded-For
+app.set('trust proxy', 1);
+
 // Configure CORS from environment variable
 const corsOrigins = process.env.CORS_ORIGINS
   ? process.env.CORS_ORIGINS.split(',').map(origin => origin.trim())

@@ -1,4 +1,4 @@
-const DEFAULT_LLM_TIMEOUT_MS = 120000;
+const DEFAULT_LLM_TIMEOUT_MS = 300000;
 
 async function callLLM(config, messages, temperature = 0.7) {
   const { provider, apiKey, baseUrl, model } = config;
@@ -50,7 +50,13 @@ async function callLLM(config, messages, temperature = 0.7) {
     case 'custom':
       url = baseUrl;
       headers['Authorization'] = `Bearer ${apiKey}`;
-      body = { model, messages, temperature, max_tokens: 4096 };
+      body = {
+        model,
+        messages,
+        temperature,
+        max_tokens: 16384,
+        reasoning_effort: 'low'
+      };
       break;
 
     default:
@@ -62,12 +68,24 @@ async function callLLM(config, messages, temperature = 0.7) {
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const response = await fetch(url, {
+    let response = await fetch(url, {
       method: 'POST',
       headers,
       body: JSON.stringify(body),
       signal: controller.signal
     });
+
+    // Some custom endpoints reject reasoning_effort - retry once without it
+    if (provider === 'custom' && response.status === 400 && body.reasoning_effort) {
+      const fallbackBody = { ...body };
+      delete fallbackBody.reasoning_effort;
+      response = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(fallbackBody),
+        signal: controller.signal
+      });
+    }
 
     if (!response.ok) {
       const error = await response.text();
@@ -82,7 +100,11 @@ async function callLLM(config, messages, temperature = 0.7) {
     } else if (provider === 'ollama') {
       return data.message.content;
     } else {
-      return data.choices[0].message.content;
+      const content = data.choices[0].message.content;
+      if (!content) {
+        throw new Error('LLM returned empty content - output budget likely exhausted during reasoning');
+      }
+      return content;
     }
   } catch (error) {
     if (error.name === 'AbortError') {

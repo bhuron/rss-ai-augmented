@@ -25,7 +25,7 @@ export function useAISorting({ articles, setArticles, setCategories }) {
   const sortByAI = useCallback(async () => {
     const MAX_ARTICLES = 100;
     const MAX_PER_FEED = 10;
-    const TIMEOUT_MS = 150000;
+    const TIMEOUT_MS = 360000;
 
     // Balance articles across feeds to prevent high-volume feeds from dominating
     const articlesByFeed = new Map();

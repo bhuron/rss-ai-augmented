@@ -79,6 +79,15 @@ describe('sortArticles', () => {
     expect(result.categories[0].description).toContain('sorting failed');
   });
 
+  it('should fall back to original order on empty content', async () => {
+    mockResponse('');
+
+    const result = await sortArticles(config, articles);
+
+    expect(result.articles.map(a => a.id)).toEqual([1, 2, 3]);
+    expect(result.categories[0].description).toContain('sorting failed');
+  });
+
   it('should add missing articles back at the end', async () => {
     mockResponse(JSON.stringify({
       sortedIds: [1],
