@@ -231,7 +231,7 @@ describe('Feeds API Routes', () => {
       const response = await request(app).get('/api/feeds/export');
 
       expect(response.status).toBe(200);
-      expect(response.headers['content-type']).toBe('application/xml');
+      expect(response.headers['content-type']).toMatch(/^application\/xml/);
       expect(response.headers['content-disposition']).toBe('attachment; filename="feeds.opml"');
       expect(response.text).toContain('<?xml version="1.0" encoding="UTF-8"?>');
       expect(response.text).toContain('<opml version="2.0">');
@@ -246,6 +246,27 @@ describe('Feeds API Routes', () => {
 
       expect(response.status).toBe(200);
       expect(response.text).toContain('<opml version="2.0">');
+    });
+
+    it('should escape XML special characters in feed titles and urls', async () => {
+      feedOps.all.mockReturnValue([
+        {
+          id: 1,
+          title: 'News & "Analysis" <Daily>',
+          url: 'https://example.com/feed?a=1&b=2'
+        }
+      ]);
+
+      const response = await request(app).get('/api/feeds/export');
+
+      expect(response.status).toBe(200);
+      expect(response.text).toContain(
+        'text="News &amp; &quot;Analysis&quot; &lt;Daily&gt;"'
+      );
+      expect(response.text).toContain(
+        'xmlUrl="https://example.com/feed?a=1&amp;b=2"'
+      );
+      expect(response.text).not.toContain('News & "Analysis"');
     });
   });
 

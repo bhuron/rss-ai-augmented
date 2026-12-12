@@ -113,6 +113,15 @@ router.post('/:id/sync',
   }
 }));
 
+function escapeXmlAttribute(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
 router.get('/export', (req, res) => {
   const feeds = feedOps.all();
   
@@ -122,7 +131,7 @@ router.get('/export', (req, res) => {
     <title>RSS Feeds Export</title>
   </head>
   <body>
-${feeds.map(feed => `    <outline type="rss" text="${feed.title}" xmlUrl="${feed.url}"/>`).join('\n')}
+${feeds.map(feed => `    <outline type="rss" text="${escapeXmlAttribute(feed.title)}" xmlUrl="${escapeXmlAttribute(feed.url)}"/>`).join('\n')}
   </body>
 </opml>`;
 

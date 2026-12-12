@@ -191,21 +191,66 @@ describe('useFeedOperations', () => {
     });
   });
 
-  it('should export feeds', async () => {
-    // Mock window.open
-    const originalOpen = window.open;
-    window.open = vi.fn();
+  it('should export feeds with auth headers and download the OPML', async () => {
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:mock-opml');
+    URL.revokeObjectURL = vi.fn();
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      blob: async () => new Blob(['<opml/>'], { type: 'application/xml' })
+    });
 
     const { result } = renderHook(() => useFeedOperations());
 
-    act(() => {
-      result.current.exportFeeds();
+    let exported;
+    await act(async () => {
+      exported = await result.current.exportFeeds();
     });
 
-    expect(window.open).toHaveBeenCalledWith('/api/feeds/export', '_blank');
+    expect(exported).toBe(true);
+    expect(global.fetch).toHaveBeenCalledWith('/api/feeds/export', {
+      headers: {}
+    });
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() =>
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock-opml')
+    );
 
-    // Restore original
-    window.open = originalOpen;
+    clickSpy.mockRestore();
+    URL.createObjectURL = originalCreateObjectURL;
+    URL.revokeObjectURL = originalRevokeObjectURL;
+  });
+
+  it('should alert and not download when export is unauthorized', async () => {
+    const originalAlert = window.alert;
+    window.alert = vi.fn();
+
+    global.fetch.mockResolvedValueOnce({
+      ok: false,
+      status: 401,
+      json: async () => ({ error: 'Authentication required' })
+    });
+
+    const { result } = renderHook(() => useFeedOperations());
+
+    let exported;
+    await act(async () => {
+      exported = await result.current.exportFeeds();
+    });
+
+    expect(exported).toBe(false);
+    expect(window.alert).toHaveBeenCalledWith(
+      'Export failed: Authentication required'
+    );
+    expect(result.current.error).toBeInstanceOf(Error);
+    expect(result.current.error.status).toBe(401);
+
+    window.alert = originalAlert;
   });
 
   it('should import feeds successfully', async () => {

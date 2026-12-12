@@ -195,14 +195,27 @@ export const api = {
   },
 
   /**
-   * Export feeds as OPML
+   * Export feeds as OPML.
+   * Returns a Blob so the caller can trigger a file download with auth headers.
    */
   async exportFeeds() {
     const response = await fetch('/api/feeds/export', { headers: authHeaders() });
     if (!response.ok) {
-      throw new APIError('Failed to export feeds', response.status);
+      // On 401, clear stored credentials so the user is prompted to re-login
+      if (response.status === 401) {
+        clearAuth();
+        window.dispatchEvent(new CustomEvent('auth:expired'));
+      }
+      let errorMessage = 'Failed to export feeds';
+      try {
+        const data = await response.json();
+        errorMessage = data.error || errorMessage;
+      } catch {
+        // Use default error message if JSON parsing fails
+      }
+      throw new APIError(errorMessage, response.status);
     }
-    return response.text();
+    return response.blob();
   },
 
   /**

@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react';
-import { APIError } from '../utils/api.js';
+import { api, APIError } from '../utils/api.js';
 import { authHeaders } from '../utils/auth.js';
 
 /**
@@ -136,8 +136,25 @@ export function useFeedOperations() {
     }
   }, [fetchFeeds]);
 
-  const exportFeeds = useCallback(() => {
-    window.open('/api/feeds/export', '_blank');
+  const exportFeeds = useCallback(async () => {
+    try {
+      setError(null);
+      const blob = await api.exportFeeds();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'feeds.opml';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+      return true;
+    } catch (error) {
+      console.error('Failed to export feeds:', error);
+      setError(error);
+      alert('Export failed: ' + error.message);
+      return false;
+    }
   }, []);
 
   const importFeeds = useCallback(async (opmlContent, fetchArticles) => {
